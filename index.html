@@ -1,0 +1,630 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Database Dashboard</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <style>
+    body {
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      max-width: 1100px;
+      margin: 20px auto;
+      padding: 0 16px 40px;
+    }
+    header {
+      text-align: center;
+      margin-bottom: 24px;
+    }
+    h1 {
+      margin-bottom: 4px;
+    }
+    h2 {
+      margin-top: 32px;
+      margin-bottom: 8px;
+    }
+    section {
+      margin-top: 16px;
+      padding: 12px 16px;
+      border: 1px solid #ddd;
+      border-radius: 10px;
+      background: #fafafa;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 8px;
+      font-size: 0.92rem;
+    }
+    th, td {
+      border: 1px solid #ddd;
+      padding: 6px 8px;
+      text-align: left;
+    }
+    th {
+      background: #f4f4f4;
+    }
+    small {
+      color: #666;
+    }
+    .status {
+      margin-top: 6px;
+      font-size: 0.85rem;
+    }
+    .status.error {
+      color: #b00020;
+    }
+    .status.ok {
+      color: #0a7c2f;
+    }
+    code {
+      background: #f6f6f6;
+      padding: 2px 4px;
+      border-radius: 4px;
+      font-size: 0.85rem;
+    }
+    button {
+      padding: 8px 14px;
+      margin: 4px 4px 4px 0;
+      border-radius: 6px;
+      border: 1px solid #ccc;
+      cursor: pointer;
+      background: #fdfdfd;
+    }
+    button:hover {
+      background: #f0f0f0;
+    }
+    #query-output {
+      background:#f6f6f6;
+      padding:12px;
+      border-radius:6px;
+      margin-top:16px;
+      white-space:pre-wrap;
+      font-size:0.9rem;
+      min-height:60px;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Database Dashboard</h1>
+    <p>
+      Front end database using Supabase (tables:
+      <code>patients</code>, <code>appointments</code>, <code>providers</code>, <code>visit_metrics</code>).
+    </p>
+  </header>
+
+  <!-- Patients -->
+  <section id="patients-section">
+    <h2>Patients</h2>
+    <small>Table: <code>patients</code></small>
+    <div class="status" id="patients-status"></div>
+    <table>
+      <thead>
+        <tr>
+          <th>patient_id</</th>
+          <th>First Name</th>
+          <th>Last Name</th>
+          <th>Date of Birth</th>
+          <th>Gender</th>
+        </tr>
+      </thead>
+      <tbody id="patients-body"></tbody>
+    </table>
+  </section>
+
+  <!-- Providers -->
+  <section id="providers-section">
+    <h2>Providers</h2>
+    <small>Table: <code>providers</code></small>
+    <div class="status" id="providers-status"></div>
+    <table>
+      <thead>
+        <tr>
+          <th>provider_id</th>
+          <th>First Name</th>
+          <th>Last Name</th>
+          <th>Specialty</th>
+        </tr>
+      </thead>
+      <tbody id="providers-body"></tbody>
+    </table>
+  </section>
+
+  <!-- Appointments -->
+  <section id="appointments-section">
+    <h2>Appointments</h2>
+    <small>Table: <code>appointments</code></small>
+    <div class="status" id="appointments-status"></div>
+    <table>
+      <thead>
+        <tr>
+          <th>appointment_id</th>
+          <th>Status</th>
+          <th>Appointment Date</th>
+          <th>patient_id</th>
+          <th>provider_id</th>
+        </tr>
+      </thead>
+      <tbody id="appointments-body"></tbody>
+    </table>
+  </section>
+
+  <!-- Visit Metrics -->
+  <section id="metrics-section">
+    <h2>Visit Metrics</h2>
+    <small>Table: <code>visit_metrics</code></small>
+    <div class="status" id="metrics-status"></div>
+    <table>
+      <thead>
+        <tr>
+          <th>appointment_id</th>
+          <th>Check-in Time</th>
+          <th>Seen-by Time</th>
+          <th>Check-out Time</th>
+        </tr>
+      </thead>
+      <tbody id="metrics-body"></tbody>
+    </table>
+  </section>
+
+  <!-- Analysis Queries -->
+  <section id="queries-section">
+    <h2>Analysis Queries</h2>
+    <p><small>These buttons run the 4 questions answered in my queries.</small></p>
+
+    <div>
+      <button id="btn-q1">1. Average Wait Time by Specialty</button>
+      <button id="btn-q2">2. Monthly No-Show Rate (%)</button>
+      <button id="btn-q3">3. Patients &gt; 1 Year Since Last Completed Visit</button>
+      <button id="btn-q4">4. Provider Completed Visits (Previous Quarter)</button>
+    </div>
+
+    <pre id="query-output">Click a query button to run it...</pre>
+  </section>
+
+  <script type="module">
+    // 🔑 1. FILL THESE IN WITH YOUR ACTUAL SUPABASE VALUES
+    const SUPABASE_URL = "https://jwiwgdcdnfjawhiezyda.supabase.co";
+    const SUPABASE_ANON_KEY = "sb_publishable_AygA70FzhOTJr6oj37-5LQ_I_r4QPYL";
+
+    // 2. Import Supabase client (no npm needed)
+    import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+    const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+    // Helper for table status messages
+    function setStatus(id, message, isError = false) {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.textContent = message;
+      el.className = "status " + (isError ? "error" : "ok");
+    }
+
+    // Helper for query output box
+    function showOutput(text) {
+      const el = document.getElementById("query-output");
+      if (el) el.textContent = text;
+    }
+
+    // =============== LOAD TABLES ===================
+
+    async function loadPatients() {
+      setStatus("patients-status", "Loading patients...");
+      const { data, error } = await supabase
+        .from("patients")
+        .select("*")
+        .order("patient_id", { ascending: true });
+
+      if (error) {
+        console.error(error);
+        setStatus("patients-status", "Error: " + error.message, true);
+        return;
+      }
+
+      const body = document.getElementById("patients-body");
+      body.innerHTML = "";
+
+      data.forEach((row) => {
+        const tr = document.createElement("tr");
+        tr.innerHTML = `
+          <td>${row.patient_id}</td>
+          <td>${row.first_name ?? ""}</td>
+          <td>${row.last_name ?? ""}</td>
+          <td>${row.date_of_birth ?? ""}</td>
+          <td>${row.gender ?? ""}</td>
+        `;
+        body.appendChild(tr);
+      });
+
+      setStatus("patients-status", `Loaded ${data.length} patient(s).`);
+    }
+
+    async function loadProviders() {
+      setStatus("providers-status", "Loading providers...");
+      const { data, error } = await supabase
+        .from("providers")
+        .select("*")
+        .order("provider_id", { ascending: true });
+
+      if (error) {
+        console.error(error);
+        setStatus("providers-status", "Error: " + error.message, true);
+        return;
+      }
+
+      const body = document.getElementById("providers-body");
+      body.innerHTML = "";
+
+      data.forEach((row) => {
+        const tr = document.createElement("tr");
+        tr.innerHTML = `
+          <td>${row.provider_id}</td>
+          <td>${row.first_name ?? ""}</td>
+          <td>${row.last_name ?? ""}</td>
+          <td>${row.specialty ?? ""}</td>
+        `;
+        body.appendChild(tr);
+      });
+
+      setStatus("providers-status", `Loaded ${data.length} provider(s).`);
+    }
+
+    async function loadAppointments() {
+      setStatus("appointments-status", "Loading appointments...");
+      const { data, error } = await supabase
+        .from("appointments")
+        .select("*")
+        .order("appointment_id", { ascending: true });
+
+      if (error) {
+        console.error(error);
+        setStatus("appointments-status", "Error: " + error.message, true);
+        return;
+      }
+
+      const body = document.getElementById("appointments-body");
+      body.innerHTML = "";
+
+      data.forEach((row) => {
+        const tr = document.createElement("tr");
+        tr.innerHTML = `
+          <td>${row.appointment_id}</td>
+          <td>${row.status ?? ""}</td>
+          <td>${row.appointment_date ?? ""}</td>
+          <td>${row.patient_id ?? ""}</td>
+          <td>${row.provider_id ?? ""}</td>
+        `;
+        body.appendChild(tr);
+      });
+
+      setStatus("appointments-status", `Loaded ${data.length} appointment(s).`);
+    }
+
+    async function loadMetrics() {
+      setStatus("metrics-status", "Loading visit metrics...");
+      const { data, error } = await supabase
+        .from("visit_metrics")
+        .select("*")
+        .order("appointment_id", { ascending: true });
+
+      if (error) {
+        console.error(error);
+        setStatus("metrics-status", "Error: " + error.message, true);
+        return;
+      }
+
+      const body = document.getElementById("metrics-body");
+      body.innerHTML = "";
+
+      data.forEach((row) => {
+        const tr = document.createElement("tr");
+        tr.innerHTML = `
+          <td>${row.appointment_id ?? ""}</td>
+          <td>${row.check_in_time ?? ""}</td>
+          <td>${row.seen_by_time ?? ""}</td>
+          <td>${row.check_out_time ?? ""}</td>
+        `;
+        body.appendChild(tr);
+      });
+
+      setStatus("metrics-status", `Loaded ${data.length} visit metric row(s).`);
+    }
+
+    // =============== ANALYSIS QUERIES ===================
+    // These mirror your 4 SQL queries.
+
+    // Query 1: Average wait time by specialty
+    // SQL version:
+    // SELECT providers.specialty,
+    //   AVG(EXTRACT(EPOCH FROM (visit_metrics.seen_by_time - visit_metrics.check_in_time)) / 60) AS Avg_WaitTime
+    // FROM visit_metrics
+    // JOIN appointments ON visit_metrics.appointment_id = appointments.appointment_id
+    // JOIN providers   ON appointments.provider_id = providers.provider_id
+    // GROUP BY providers.specialty;
+
+    async function runQuery1() {
+      showOutput("Running Query 1: Average wait time by specialty...");
+
+      const { data, error } = await supabase
+        .from("visit_metrics")
+        .select(`
+          appointment_id,
+          check_in_time,
+          seen_by_time,
+          appointments (
+            provider_id,
+            providers ( specialty )
+          )
+        `);
+
+      if (error) {
+        console.error(error);
+        showOutput("Error: " + error.message);
+        return;
+      }
+
+      const totals = {};
+      const counts = {};
+
+      for (const row of data) {
+        const checkIn = row.check_in_time;
+        const seenBy = row.seen_by_time;
+        const provider = row.appointments?.providers;
+
+        if (!checkIn || !seenBy || !provider?.specialty) continue;
+
+        const diffMinutes =
+          (new Date(seenBy) - new Date(checkIn)) / 1000 / 60;
+        const specialty = provider.specialty;
+
+        totals[specialty] = (totals[specialty] || 0) + diffMinutes;
+        counts[specialty] = (counts[specialty] || 0) + 1;
+      }
+
+      let output = "Query 1: Average Wait Time by Specialty (minutes)\n\n";
+      const specs = Object.keys(totals).sort();
+
+      if (specs.length === 0) {
+        output += "No valid data to compute.";
+      } else {
+        for (const spec of specs) {
+          const avg = totals[spec] / counts[spec];
+          output += `${spec}: ${avg.toFixed(1)} min (n=${counts[spec]})\n`;
+        }
+      }
+
+      showOutput(output);
+    }
+
+    // Query 2: Monthly no-show rate (%)
+    // SQL version:
+    // SELECT DATE_TRUNC('month', appointment_date) AS month,
+    //   ROUND((SUM(CASE WHEN status = 'no show' THEN 1 ELSE 0 END)::decimal /
+    //     COUNT(appointment_id)) * 100, 2) AS no_show_rate_percent
+    // FROM appointments
+    // GROUP BY DATE_TRUNC('month', appointment_date)
+    // ORDER BY month;
+
+    async function runQuery2() {
+      showOutput("Running Query 2: Monthly no-show rate...");
+
+      const { data, error } = await supabase
+        .from("appointments")
+        .select("appointment_id, appointment_date, status");
+
+      if (error) {
+        console.error(error);
+        showOutput("Error: " + error.message);
+        return;
+      }
+
+      // Group by month (YYYY-MM)
+      const months = {}; // { "YYYY-MM": { total: x, noshow: y } }
+
+      for (const row of data) {
+        if (!row.appointment_date) continue;
+        const d = new Date(row.appointment_date);
+        const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+
+        if (!months[key]) {
+          months[key] = { total: 0, noshow: 0 };
+        }
+        months[key].total += 1;
+        if (row.status && row.status.toLowerCase() === "no show") {
+          months[key].noshow += 1;
+        }
+      }
+
+      const keys = Object.keys(months).sort();
+      let output = "Query 2: Monthly No-Show Rate (% of appointments)\n\n";
+
+      if (keys.length === 0) {
+        output += "No appointments found.\n";
+      } else {
+        for (const key of keys) {
+          const m = months[key];
+          const rate = (m.noshow / m.total) * 100;
+          output += `${key}: ${rate.toFixed(2)}% (no-shows: ${m.noshow}, total: ${m.total})\n`;
+        }
+      }
+
+      showOutput(output);
+    }
+
+    // Query 3: Patients whose last completed appointment was over 1 year ago
+    // SQL version:
+    // SELECT patients.patient_id, patients.first_name, patients.last_name,
+    //   MAX(appointments.appointment_date) AS last_completed_date
+    // FROM patients
+    // JOIN appointments ON patients.patient_id = appointments.patient_id
+    // WHERE appointments.status = 'completed'
+    // GROUP BY patients.patient_id, patients.first_name, patients.last_name
+    // HAVING MAX(appointments.appointment_date) < CURRENT_DATE - INTERVAL '1 year'
+    // ORDER BY last_completed_date ASC;
+
+    async function runQuery3() {
+      showOutput("Running Query 3: Patients over 1 year since last completed visit...");
+
+      const { data, error } = await supabase
+        .from("appointments")
+        .select(`
+          appointment_id,
+          appointment_date,
+          status,
+          patients ( patient_id, first_name, last_name )
+        `);
+
+      if (error) {
+        console.error(error);
+        showOutput("Error: " + error.message);
+        return;
+      }
+
+      const oneYearAgo = new Date();
+      oneYearAgo.setFullYear(oneYearAgo.getFullYear() - 1);
+
+      const lastByPatient = {}; // patient_id -> { name, lastDate }
+
+      for (const row of data) {
+        if (!row.appointment_date || row.status?.toLowerCase() !== "completed") continue;
+        const patient = row.patients;
+        if (!patient) continue;
+
+        const pid = patient.patient_id;
+        const date = new Date(row.appointment_date);
+
+        if (!lastByPatient[pid] || date > lastByPatient[pid].lastDate) {
+          lastByPatient[pid] = {
+            first_name: patient.first_name,
+            last_name: patient.last_name,
+            lastDate: date,
+          };
+        }
+      }
+
+      // Filter those whose last completed date is more than 1 year ago
+      const result = Object.entries(lastByPatient)
+        .filter(([_, info]) => info.lastDate < oneYearAgo)
+        .sort((a, b) => a[1].lastDate - b[1].lastDate);
+
+      let output = "Query 3: Patients whose last completed appointment was over 1 year ago\n\n";
+      if (result.length === 0) {
+        output += "No patients match this condition.\n";
+      } else {
+        for (const [pid, info] of result) {
+          const dateStr = info.lastDate.toISOString().slice(0, 10);
+          output += `Patient ${pid}: ${info.first_name} ${info.last_name} – last completed: ${dateStr}\n`;
+        }
+      }
+
+      showOutput(output);
+    }
+
+    // Query 4: Provider completed appointments in the previous quarter
+    // SQL version:
+    // SELECT providers.provider_id, providers.first_name, providers.last_name,
+    //   COUNT(appointments.appointment_id) AS completed_appointments
+    // FROM appointments
+    // JOIN providers ON appointments.provider_id = providers.provider_id
+    // WHERE appointments.status = 'completed'
+    //   AND appointments.appointment_date >= DATE_TRUNC('quarter', CURRENT_DATE) - INTERVAL '3 months'
+    //   AND appointments.appointment_date <  DATE_TRUNC('quarter', CURRENT_DATE)
+    // GROUP BY providers.provider_id, providers.first_name, providers.last_name
+    // ORDER BY completed_appointments DESC;
+
+    function getPreviousQuarterRange() {
+      const now = new Date();
+      const currentQuarter = Math.floor(now.getMonth() / 3); // 0,1,2,3
+      const prevQuarter = (currentQuarter + 3) % 4;
+      const year = currentQuarter === 0 ? now.getFullYear() - 1 : now.getFullYear();
+
+      const startMonth = prevQuarter * 3; // 0,3,6,9
+      const start = new Date(year, startMonth, 1);
+      const end = new Date(year, startMonth + 3, 1); // exclusive
+
+      return { start, end };
+    }
+
+    async function runQuery4() {
+      showOutput("Running Query 4: Provider completed visits in the previous quarter...");
+
+      const { start, end } = getPreviousQuarterRange();
+
+      const { data, error } = await supabase
+        .from("appointments")
+        .select(`
+          appointment_id,
+          appointment_date,
+          status,
+          providers ( provider_id, first_name, last_name )
+        `);
+
+      if (error) {
+        console.error(error);
+        showOutput("Error: " + error.message);
+        return;
+      }
+
+      const counts = {}; // provider_id -> { name, count }
+
+      for (const row of data) {
+        const provider = row.providers;
+        if (!provider || !row.appointment_date) continue;
+
+        if (row.status?.toLowerCase() !== "completed") continue;
+
+        const date = new Date(row.appointment_date);
+        if (date < start || date >= end) continue;
+
+        const pid = provider.provider_id;
+        if (!counts[pid]) {
+          counts[pid] = {
+            first_name: provider.first_name,
+            last_name: provider.last_name,
+            count: 0,
+          };
+        }
+        counts[pid].count += 1;
+      }
+
+      const result = Object.entries(counts)
+        .sort((a, b) => b[1].count - a[1].count);
+
+      const startStr = start.toISOString().slice(0, 10);
+      const endStr = end.toISOString().slice(0, 10);
+
+      let output = `Query 4: Provider completed appointments in previous quarter (${startStr} to ${endStr}, exclusive of end)\n\n`;
+
+      if (result.length === 0) {
+        output += "No completed appointments in the previous quarter.\n";
+      } else {
+        for (const [pid, info] of result) {
+          output += `Provider ${pid}: ${info.first_name} ${info.last_name} – ${info.count} completed appointment(s)\n`;
+        }
+      }
+
+      showOutput(output);
+    }
+
+    // =============== INIT ===================
+
+    async function init() {
+      // Wire buttons
+      document.getElementById("btn-q1")?.addEventListener("click", runQuery1);
+      document.getElementById("btn-q2")?.addEventListener("click", runQuery2);
+      document.getElementById("btn-q3")?.addEventListener("click", runQuery3);
+      document.getElementById("btn-q4")?.addEventListener("click", runQuery4);
+
+      // Load base tables
+      await Promise.all([
+        loadPatients(),
+        loadProviders(),
+        loadAppointments(),
+        loadMetrics(),
+      ]);
+    }
+
+    init();
+  </script>
+</body>
+</html>
+
